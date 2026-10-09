@@ -1,0 +1,18 @@
+{
+  "name": "welly-marketplace",
+  "owner": {
+    "name": "Welly Corp"
+  },
+  "metadata": {
+    "description": "Welly team plugins for Claude Code"
+  },
+  "plugins": [
+    {
+      "name": "welly",
+      "source": "./plugins/welly",
+      "description": "project-init: generate a shared AGENTS.md and wire superpowers, agent-skills and graphify for any project.",
+      "version": "1.0.0",
+      "keywords": ["agents", "AGENTS.md", "onboarding"]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "name": "welly",
+  "version": "1.0.0",
+  "description": "Welly team dev toolkit. project-init sets up a shared AGENTS.md and wires superpowers, agent-skills and graphify for any project.",
+  "author": {
+    "name": "Welly Corp"
+  },
+  "keywords": ["agents", "AGENTS.md", "superpowers", "agent-skills", "graphify", "onboarding", "unity", "web"]
+}
