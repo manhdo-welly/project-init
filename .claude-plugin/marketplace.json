@@ -12,7 +12,22 @@
       "source": "./plugins/welly",
       "description": "project-init: generate a shared AGENTS.md and wire superpowers, agent-skills and graphify for any project.",
       "version": "1.0.0",
-      "keywords": ["agents", "AGENTS.md", "onboarding"]
+      "keywords": [
+        "agents",
+        "AGENTS.md",
+        "onboarding"
+      ]
+    },
+    {
+      "name": "cloudflares",
+      "source": "./plugins/cloudflares",
+      "description": "security-audit: Cloudflare's coverage-led source security audit skill (upstream cloudflare/security-audit-skill, MIT).",
+      "version": "1.0.0",
+      "keywords": [
+        "security",
+        "audit",
+        "vulnerability"
+      ]
     }
   ]
 }

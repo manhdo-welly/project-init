@@ -1,0 +1,9 @@
+{
+  "name": "cloudflares",
+  "description": "Cloudflare's security-audit skill: coverage-led, adversarially validated source security audits. Packaged from github.com/cloudflare/security-audit-skill (MIT).",
+  "version": "1.0.0",
+  "author": { "name": "Welly Corp" },
+  "homepage": "https://github.com/cloudflare/security-audit-skill",
+  "license": "MIT",
+  "keywords": ["security", "audit", "vulnerability", "cloudflare"]
+}
