@@ -29,3 +29,14 @@ def test_marketplace_lists_plugin():
     entry = [p for p in data["plugins"] if p["name"] == "welly-orchestrator"]
     assert len(entry) == 1
     assert entry[0]["source"] == "./plugins/welly-orchestrator"
+
+
+def test_descriptions_are_valid_yaml_scalars():
+    # Plain scalars break on ': ' and inner quotes; require one double-quoted line without inner quotes.
+    for name in SKILLS:
+        text = (PLUGIN / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+        line = [x for x in text.split("\n") if x.startswith("description:")][0]
+        value = line.split(":", 1)[1].strip()
+        assert value.startswith('"') and value.endswith('"'), name
+        assert '"' not in value[1:-1], name
+        assert "\\" not in value, name

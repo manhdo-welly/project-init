@@ -1,6 +1,6 @@
 ---
 name: save-works
-description: Lưu toàn bộ trạng thái làm việc của dự án (memory Claude, các phiên đang chạy, sprint, nhánh/worktree/MR, việc dang dở, việc chờ chủ dự án, lịch kiểm tra) thành một bản lưu có dấu thời gian trong thư mục docs của dự án để mở lại ở máy hoặc tài khoản khác bằng restore-works. Dùng khi người dùng gõ /welly-orchestrator:save-works, hoặc nói "lưu công việc", "lưu trạng thái", "chuẩn bị chuyển máy", "bàn giao".
+description: "Lưu toàn bộ trạng thái làm việc của dự án (memory Claude, các phiên đang chạy, sprint, nhánh/worktree/MR, việc dang dở, việc chờ chủ dự án, lịch kiểm tra) thành một bản lưu có dấu thời gian trong thư mục docs của dự án để mở lại ở máy hoặc tài khoản khác bằng restore-works. Dùng khi người dùng gõ /welly-orchestrator:save-works, hoặc nói 'lưu công việc', 'lưu trạng thái', 'chuẩn bị chuyển máy', 'bàn giao'."
 ---
 
 # save-works: lưu trạng thái để chuyển máy / chuyển tài khoản

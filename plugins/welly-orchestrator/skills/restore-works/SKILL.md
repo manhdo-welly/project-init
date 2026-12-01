@@ -1,6 +1,6 @@
 ---
 name: restore-works
-description: Nạp lại trạng thái làm việc của dự án từ bản lưu của save-works (hoặc trực tiếp từ ~/.claude nếu cùng máy, khác tài khoản): khôi phục memory Claude không ghi đè, dựng lại worktree sprint, liệt kê phiên cần mở lại kèm brief, việc dang dở, việc chờ chủ dự án và lịch kiểm tra. Dùng khi người dùng gõ /welly-orchestrator:restore-works, khi create-new gọi, hoặc khi người dùng nói "nạp lại công việc", "khôi phục trạng thái", "vừa chuyển máy".
+description: "Nạp lại trạng thái làm việc của dự án từ bản lưu của save-works (hoặc trực tiếp từ ~/.claude nếu cùng máy, khác tài khoản): khôi phục memory Claude không ghi đè, dựng lại worktree sprint, liệt kê phiên cần mở lại kèm brief, việc dang dở, việc chờ chủ dự án và lịch kiểm tra. Dùng khi người dùng gõ /welly-orchestrator:restore-works, khi create-new gọi, hoặc khi người dùng nói 'nạp lại công việc', 'khôi phục trạng thái', 'vừa chuyển máy'."
 ---
 
 # restore-works: nạp lại trạng thái

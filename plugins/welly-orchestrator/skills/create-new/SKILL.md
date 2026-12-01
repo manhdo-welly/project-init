@@ -1,6 +1,6 @@
 ---
 name: create-new
-description: Thiết lập Quản Đốc (orchestrator) cho dự án ở lần chạy đầu (dò stack Web/App/Game, nạp hồ sơ, hỏi từng câu ngắn, ghi .welly/orchestrator.json) rồi khởi động luôn: nạp trạng thái bằng restore-works, dựng bảng tình hình, đặt lịch kiểm tra định kỳ và điều phối các sprint thay chủ dự án (chạy cổng ra, báo hoặc tự merge MR xanh, không deploy). Dùng khi người dùng gõ /welly-orchestrator:create-new, hoặc nói "khởi động Quản Đốc", "làm Quản Đốc", "setup orchestrator".
+description: "Thiết lập Quản Đốc (orchestrator) cho dự án ở lần chạy đầu (dò stack Web/App/Game, nạp hồ sơ, hỏi từng câu ngắn, ghi .welly/orchestrator.json) rồi khởi động luôn: nạp trạng thái bằng restore-works, dựng bảng tình hình, đặt lịch kiểm tra định kỳ và điều phối các sprint thay chủ dự án (chạy cổng ra, báo hoặc tự merge MR xanh, không deploy). Dùng khi người dùng gõ /welly-orchestrator:create-new, hoặc nói 'khởi động Quản Đốc', 'làm Quản Đốc', 'setup orchestrator'."
 ---
 
 # create-new: thiết lập rồi khởi động Quản Đốc
