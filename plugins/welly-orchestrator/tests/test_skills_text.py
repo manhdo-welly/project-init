@@ -67,3 +67,13 @@ def test_create_new_text():
     assert "python --version" in t
     assert "restore-works" in t and "save-works" in t
     assert "không tự push" in t
+
+
+def test_create_new_review_fixes_text():
+    t = skill("create-new")
+    assert "--match-head-commit" in t
+    assert re.search(r"glab mr merge[^\n]*--auto-merge=false", t)
+    assert "origin/<vcs.baseBranch>" in t
+    assert "mọi lượt" in t
+    assert "--base origin/<vcs.baseBranch>" in t.split("## 5.")[1]
+    assert "headRefOid" in t

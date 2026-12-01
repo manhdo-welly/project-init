@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -104,8 +105,8 @@ def validate_config(path):
 
 
 def _find(repo, marker):
-    if "/" in marker:
-        return [marker] if (repo / marker).is_file() else []
+    """Files whose repo-relative path equals marker or ends with '/' + marker (any depth)."""
+    last = marker.rsplit("/", 1)[-1]
     hits = []
     pending = [repo]
     while pending:
@@ -118,8 +119,10 @@ def _find(repo, marker):
             if e.is_dir():
                 if e.name not in SKIP_DIRS:
                     pending.append(e)
-            elif e.name == marker:
-                hits.append(e.relative_to(repo).as_posix())
+            elif e.name == last:
+                rel = e.relative_to(repo).as_posix()
+                if rel == marker or rel.endswith("/" + marker):
+                    hits.append(rel)
     return hits
 
 
@@ -130,6 +133,8 @@ def detect_stack(repo):
     for stack, profile, markers in DETECTORS:
         for marker in markers:
             hits = _find(repo, marker)
+            if profile == "android-gradle":  # Unity ships Android plugin manifests under Assets/
+                hits = [h for h in hits if "Assets" not in h.split("/")]
             if hits:
                 found.setdefault((stack, profile), []).extend(hits)
     if not found:
@@ -157,8 +162,12 @@ SECRET_PATTERNS = [
     r"-----BEGIN [A-Z ]*PRIVATE KEY",
     r"\"private_key\"\s*:",
     r"glpat-[0-9A-Za-z_-]{20}",
-    r"(?i)\b\w*(?:secret|token|api[_-]?key|password|passwd|encryption_key)\w*\s*[:=]\s*"
-    r"(?!<|\$\{|\{\{)['\"]?[^\s'\"<$]{4,}",
+    r"gh[pousr]_[0-9A-Za-z]{36}",
+    r"github_pat_[0-9A-Za-z_]{20,}",
+    r"xox[abprs]-[0-9A-Za-z-]{10,}",
+    r"(?i)\bBearer\s+[0-9A-Za-z._~+/=-]{16,}",
+    r"(?i)\b\w*(?:secret|token|api[_-]?key|password|passwd|encryption_key)\w*['\"]?\s*[:=]\s*"
+    r"(?!<|\$\{|\{\{)['\"]?[^\s'\"<]{4,}",
 ]
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.([A-Za-z]{2,})")
 NOT_EMAIL_TLDS = {"png", "jpg", "jpeg", "gif", "svg", "webp", "ico", "bmp", "css", "js", "ts",
@@ -191,16 +200,22 @@ def scan_secrets(root, extra_patterns=None):
         dirnames[:] = sorted(d for d in dirnames if d not in SCAN_SKIP_DIRS)
         for name in sorted(filenames):
             fp = Path(dirpath) / name
+            rel = fp.relative_to(root).as_posix()
             try:
                 if fp.stat().st_size > MAX_SCAN_BYTES:
+                    found.append({"file": rel, "line": 0, "kind": "unscanned"})
                     continue
                 data = fp.read_bytes()
             except OSError:
+                found.append({"file": rel, "line": 0, "kind": "unscanned"})
                 continue
-            if bytes([0]) in data[:8192]:
-                continue
-            rel = fp.relative_to(root).as_posix()
-            for n, line in enumerate(data.decode("utf-8", errors="replace").splitlines(), 1):
+            if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+                text = data.decode("utf-16", errors="replace")
+            elif bytes([0]) in data[:8192]:
+                continue  # binary (images, archives): not text, nothing to read
+            else:
+                text = data.decode("utf-8", errors="replace")
+            for n, line in enumerate(text.splitlines(), 1):
                 if any(p.search(line) for p in pats):
                     found.append({"file": rel, "line": n, "kind": "secret"})
                 if _has_real_email(line):
@@ -254,6 +269,15 @@ def _long(path):
     return "\\\\?\\" + p if os.name == "nt" and not p.startswith("\\\\?\\") else p
 
 
+def _clear_readonly_and_retry(func, path, _exc):
+    """rmtree error hook: read-only files (common after installs) block deletion; make writable, retry."""
+    try:
+        os.chmod(path, stat.S_IWRITE)
+        func(path)
+    except OSError:
+        pass
+
+
 def verify_worktree(path, sha):
     """Raise ValueError unless the worktree HEAD is exactly sha and the tree is clean."""
     head = _git(path, "rev-parse", "HEAD").stdout.strip()
@@ -273,14 +297,14 @@ def gate_worktree(repo, sha, remove=False):
         if path.exists():
             _git(repo, "worktree", "remove", "--force", str(path), check=False)
         if path.exists():
-            shutil.rmtree(_long(path), ignore_errors=True)
+            shutil.rmtree(_long(path), onerror=_clear_readonly_and_retry)
         _git(repo, "worktree", "prune", check=False)
         if path.exists():
             raise ValueError("could not remove " + str(path))
         return {"path": str(path), "removed": True}
     if path.exists():
         raise ValueError("gate worktree already exists: " + str(path))
-    _git(repo, "worktree", "add", "--detach", str(path), full)
+    _git(repo, "-c", "core.longpaths=true", "worktree", "add", "--detach", str(path), full)
     try:
         verify_worktree(path, full)
     except ValueError:
@@ -289,20 +313,33 @@ def gate_worktree(repo, sha, remove=False):
     return {"path": str(path)}
 
 
-def eligible_mr(mr, cfg):
-    """An MR may be auto-merged only if every condition holds, including mergeAuthority == 'auto'."""
+def eligible_mr(mr, cfg, trusted=True):
+    """An MR may be auto-merged only if every condition holds, including mergeAuthority == 'auto'.
+
+    Accepts GitLab fields (source_branch, target_branch, draft, detailed_merge_status, sha) and
+    GitHub fields (headRefName, baseRefName, isDraft, mergeStateStatus, headRefOid).
+    trusted=False (config differs from the committed copy at the base) forces not-eligible.
+    """
     reasons = []
+    if not trusted:
+        reasons.append("config is not the committed copy at the base branch (treated as report-only)")
+    source = mr.get("source_branch") or mr.get("headRefName")
+    target = mr.get("target_branch") or mr.get("baseRefName")
+    draft = mr.get("draft") if "draft" in mr else mr.get("isDraft")
+    status = mr.get("detailed_merge_status") or mr.get("mergeStateStatus")
+    status = status.lower() if isinstance(status, str) else status
+    sha = mr.get("sha") or mr.get("headRefOid")
     vcs = cfg.get("vcs") if isinstance(cfg.get("vcs"), dict) else {}
     pattern = vcs.get("branchPattern") or ""
-    if not pattern or not fnmatch.fnmatchcase(str(mr.get("source_branch") or ""), pattern):
+    if not pattern or not fnmatch.fnmatchcase(str(source or ""), pattern):
         reasons.append("source branch does not match " + (pattern or "branchPattern"))
-    if not vcs.get("baseBranch") or mr.get("target_branch") != vcs.get("baseBranch"):
+    if not vcs.get("baseBranch") or target != vcs.get("baseBranch"):
         reasons.append("target branch is not " + str(vcs.get("baseBranch")))
-    if mr.get("draft") is not False:
+    if draft is not False:
         reasons.append("MR is a draft")
-    if mr.get("detailed_merge_status") not in MERGEABLE_STATUSES:
-        reasons.append("merge status is " + str(mr.get("detailed_merge_status")))
-    if not mr.get("sha"):
+    if status not in MERGEABLE_STATUSES:
+        reasons.append("merge status is " + str(status))
+    if not sha:
         reasons.append("sha is missing")
     ma = cfg.get("mergeAuthority")
     if not isinstance(ma, str) or ma != "auto":
@@ -347,11 +384,14 @@ def _git_cmd(cmd, args):
         _out(gate_worktree(Path(repo), args[0], remove=remove))
         return 0
     if cmd == "eligible-mr":
+        base, args = _opt(args, "--base", None)
         if len(args) != 2:
-            raise ValueError("usage: eligible-mr <mr.json> <cfg.json>")
+            raise ValueError("usage: eligible-mr <mr.json> <cfg.json> --base <origin/branch> [--repo DIR]")
         mr = json.loads(Path(args[0]).read_text(encoding="utf-8"))
         cfg = json.loads(Path(args[1]).read_text(encoding="utf-8"))
-        r = eligible_mr(mr, cfg)
+        # Fail closed: without --base the config cannot be checked against the committed copy.
+        trusted = bool(base) and config_trusted(Path(repo), Path(args[1]), base)["trusted"]
+        r = eligible_mr(mr, cfg, trusted=trusted)
         _out(r)
         return 0 if r["eligible"] else 1
     base, args = _opt(args, "--base", "main")

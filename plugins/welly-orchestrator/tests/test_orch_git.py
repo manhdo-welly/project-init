@@ -176,11 +176,18 @@ def test_config_untrusted_when_missing_at_base(repo):
 
 def test_cli_eligible_and_trusted(repo, tmp_path, capsys):
     m = tmp_path / "mr.json"
-    c = tmp_path / "cfg.json"
+    c = repo / ".welly" / "orchestrator.json"
+    c.parent.mkdir()
     m.write_text(json.dumps(mr()), encoding="utf-8")
     c.write_text(json.dumps(CFG), encoding="utf-8")
-    assert orch.main(["eligible-mr", str(m), str(c)]) == 0
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "cfg")
+    args = ["eligible-mr", str(m), str(c), "--repo", str(repo)]
+    assert orch.main(args + ["--base", "main"]) == 0
     assert json.loads(capsys.readouterr().out)["eligible"] is True
+    # fail closed: no --base means the config cannot be verified
+    assert orch.main(args) == 1
+    capsys.readouterr()
     c.write_text(json.dumps({**CFG, "mergeAuthority": "report-only"}), encoding="utf-8")
     assert orch.main(["eligible-mr", str(m), str(c)]) == 1
 
@@ -199,3 +206,51 @@ def test_cli_gate_worktree_roundtrip(repo, capsys):
 def test_cli_snapshot(repo, capsys):
     assert orch.main(["snapshot", "--repo", str(repo), "--base", "main"]) == 0
     assert "branches" in json.loads(capsys.readouterr().out)
+
+
+def test_gate_remove_handles_readonly_files(repo):
+    import stat
+    sha = commit(repo, "b.txt")
+    wt = Path(orch.gate_worktree(repo, sha)["path"])
+    deep = wt
+    for _ in range(7):
+        deep = deep / ("d" * 50)
+    pre = "\\\\?\\" if os.name == "nt" else ""
+    os.makedirs(pre + str(deep))
+    f = pre + str(deep / "ro.txt")
+    with open(f, "w") as fh:
+        fh.write("x")
+    os.chmod(f, stat.S_IREAD)
+    orch.gate_worktree(repo, sha, remove=True)
+    assert not wt.exists()
+    again = orch.gate_worktree(repo, sha)
+    assert Path(again["path"]).is_dir()
+    orch.gate_worktree(repo, sha, remove=True)
+
+
+def test_eligible_untrusted_config_is_report_only():
+    r = orch.eligible_mr(mr(), CFG, trusted=False)
+    assert r["eligible"] is False and any("config" in x for x in r["reasons"])
+
+
+def test_eligible_accepts_github_field_names():
+    gh = {"headRefName": "sprint/s1-x", "baseRefName": "main", "isDraft": False,
+          "mergeStateStatus": "CLEAN", "headRefOid": "b" * 40}
+    assert orch.eligible_mr(gh, CFG) == {"eligible": True, "reasons": []}
+    assert orch.eligible_mr({**gh, "isDraft": True}, CFG)["eligible"] is False
+    assert orch.eligible_mr({**gh, "mergeStateStatus": "DIRTY"}, CFG)["eligible"] is False
+
+
+def test_cli_eligible_forces_report_only_when_config_edited(repo, tmp_path, capsys):
+    cfg = repo / ".welly" / "orchestrator.json"
+    cfg.parent.mkdir()
+    cfg.write_text(json.dumps({**CFG, "mergeAuthority": "report-only"}), encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "cfg")
+    cfg.write_text(json.dumps(CFG), encoding="utf-8")  # edited to auto, uncommitted
+    m = tmp_path / "mr.json"
+    m.write_text(json.dumps(mr()), encoding="utf-8")
+    assert orch.main(["eligible-mr", str(m), str(cfg), "--repo", str(repo), "--base", "main"]) == 1
+    assert json.loads(capsys.readouterr().out)["eligible"] is False
+    git(repo, "checkout", "--", ".welly/orchestrator.json")
+    cfg.write_text(json.dumps({**CFG, "mergeAuthority": "report-only"}), encoding="utf-8")

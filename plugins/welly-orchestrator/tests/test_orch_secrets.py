@@ -114,3 +114,29 @@ def test_scan_exit_code_with_extra_flag(tmp_path):
 def test_cli_memory_key(capsys):
     assert orch.main(["memory-key", "/a b/c"]) == 0
     assert json.loads(capsys.readouterr().out) == {"key": "-a-b-c"}
+
+
+@pytest.mark.parametrize("line", [
+    '"pass' + 'word": "hunter2hunter2"',
+    '"api_' + 'key": "sk_live_abcdef012345"',
+    "Authorization: Bear" + "er abcdef0123456789abcdef",
+    "gh" + "p_" + "a" * 36,
+    "xo" + "xb-" + "1234567890-abcdefghij",
+    "github_" + "pat_" + "a" * 30,
+    'API_' + 'TOKEN="p$ssw0rdlong"',
+])
+def test_scan_more_secret_shapes(tmp_path, line):
+    put(tmp_path, "m.md", line + "\n")
+    assert orch.scan_secrets(tmp_path) == [{"file": "m.md", "line": 1, "kind": "secret"}]
+
+
+def test_scan_oversize_file_is_reported_unscanned(tmp_path, monkeypatch):
+    monkeypatch.setattr(orch, "MAX_SCAN_BYTES", 100)
+    put(tmp_path, "big.md", "x" * 500)
+    assert orch.scan_secrets(tmp_path) == [{"file": "big.md", "line": 0, "kind": "unscanned"}]
+    assert orch.main(["scan-secrets", str(tmp_path)]) == 1
+
+
+def test_scan_utf16_text_is_scanned(tmp_path):
+    (tmp_path / "u.txt").write_bytes(("Pass" + "word: hunter2hunter2\n").encode("utf-16"))
+    assert orch.scan_secrets(tmp_path) == [{"file": "u.txt", "line": 1, "kind": "secret"}]

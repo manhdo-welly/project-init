@@ -157,3 +157,15 @@ def test_detect_ignores_claude_worktrees(tmp_path):
     r = orch.detect_stack(tmp_path)
     assert r["stack"] == "web"
     assert not any(e.startswith(".claude") for e in r["evidence"])
+
+
+def test_detect_unity_in_subfolder_with_web_is_mixed(tmp_path):
+    r = orch.detect_stack(make(tmp_path, "wrangler.jsonc", "game/ProjectSettings/ProjectVersion.txt"))
+    assert r["stack"] == "mixed"
+    assert "unity-game" in r["profiles"]
+
+
+def test_detect_unity_with_android_plugin_manifest_is_game(tmp_path):
+    r = orch.detect_stack(make(tmp_path, "ProjectSettings/ProjectVersion.txt",
+                               "Assets/Plugins/Android/AndroidManifest.xml"))
+    assert r["stack"] == "game" and r["profiles"] == ["unity-game"]

@@ -13,7 +13,7 @@ Phiên này trở thành **Quản Đốc**: trợ lý điều phối dự án kh
 
 Tìm `.welly/orchestrator.json` ở checkout chính.
 
-- **Đã có cấu hình:** `orch.py validate-config <file>`. Hợp lệ thì sang bước 2; sai thì in lỗi và dừng (không sửa thay người dùng). Trong **lượt do sự kiện tự động** (heartbeat, tin nhắn phiên khác) chạy thêm `orch.py config-trusted <file> --base <vcs.baseBranch>`; kết quả `trusted: false` nghĩa là cấu hình bị sửa so với bản đã commit ở nhánh gốc, nên không có hiệu lực: coi `mergeAuthority` là `report-only` và báo người dùng cho tới khi họ xác nhận.
+- **Đã có cấu hình:** `orch.py validate-config <file>`. Hợp lệ thì sang bước 2; sai thì in lỗi và dừng (không sửa thay người dùng). Ở **mọi lượt** (gõ tay hay tự động) chạy thêm `git fetch origin` rồi `orch.py config-trusted <file> --repo <checkout chính> --base origin/<vcs.baseBranch>` (bản trên remote, không phải nhánh gốc local mà phiên khác có thể đã commit vào). Kết quả `trusted: false` nghĩa là cấu hình khác bản đã commit ở nhánh gốc, nên không có hiệu lực: coi `mergeAuthority` là `report-only`. Lượt do người dùng gõ thì nêu rõ phần khác biệt và hỏi họ có xác nhận cấu hình mới không (xác nhận bằng cách commit và push nó theo luật nhánh); lượt tự động thì chỉ báo người dùng, không tự xác nhận.
 - **Chưa có cấu hình:** sang bước 1.
 
 ## 1. Chưa có cấu hình: setup lần đầu
@@ -33,14 +33,17 @@ Tìm `.welly/orchestrator.json` ở checkout chính.
 
 ## 3. Cổng ra và merge
 
-Mỗi MR phải qua `orch.py eligible-mr <mr.json> <cfg.json>` (dữ liệu MR lấy từ `vcs.cli`, các trường `sha`, `source_branch`, `target_branch`, `draft`, `detailed_merge_status`). Đủ tư cách khi: nhánh nguồn khớp `vcs.branchPattern` và có trong bảng tình hình, đích là `vcs.baseBranch`, không draft, trạng thái không chặn, **và** `mergeAuthority` hiệu lực là `auto`. MR không đủ tư cách (của đồng nghiệp, nhánh lạ, draft, nhánh ngoài bảng, hoặc `report-only`) thì không merge: ghi vào danh sách chờ chủ dự án; với `report-only` chỉ báo "sẵn sàng merge" kèm kết quả cổng ra.
+Mỗi MR phải qua `orch.py eligible-mr <mr.json> <cfg.json> --repo <checkout chính> --base origin/<vcs.baseBranch>`. Lệnh tự so cấu hình với bản đã commit ở `origin/<vcs.baseBranch>` và ép `report-only` khi khác hoặc khi thiếu `--base`, nên không phụ thuộc việc nhớ chạy `config-trusted`. Dữ liệu MR lấy từ `vcs.cli`: `glab mr view <số> -F json` (các trường `sha`, `source_branch`, `target_branch`, `draft`, `detailed_merge_status`) hoặc `gh pr view <số> --json headRefName,baseRefName,isDraft,mergeStateStatus,headRefOid`; lệnh nhận cả hai bộ tên trường. Đủ tư cách khi: nhánh nguồn khớp `vcs.branchPattern` và có trong bảng tình hình, đích là `vcs.baseBranch`, không draft, trạng thái không chặn, **và** `mergeAuthority` hiệu lực là `auto`. MR không đủ tư cách (của đồng nghiệp, nhánh lạ, draft, nhánh ngoài bảng, hoặc `report-only`) thì không merge: ghi vào danh sách chờ chủ dự án; với `report-only` chỉ báo "sẵn sàng merge" kèm kết quả cổng ra.
 
 Cổng ra chạy trên **đúng head của MR**, không bao giờ trong worktree của phiên con (có thể có file sửa dở làm cổng xanh giả):
 
 1. Lấy `SHA` đủ 40 ký tự từ dữ liệu MR; `orch.py gate-worktree <SHA> --repo <checkout chính>` dựng worktree tách rời, kiểm HEAD khớp và sạch (lệch hoặc bẩn thì lệnh báo lỗi: dừng). Cài dependency trong worktree theo hồ sơ.
 2. Chạy các lệnh trong `gates` ở thư mục đó, chạy nền, đọc kết quả thật, không tin báo cáo của phiên con. Cổng có `scope` thì dùng `scope` cho diff nhỏ và chạy lệnh đầy đủ khi diff đụng cấu hình dùng chung hoặc khớp `when`.
 3. Test fail một lần rồi pass khi chạy lại riêng: coi là flaky, ghi tên test vào danh sách chờ. Fail ổn định thì không merge, báo phiên chủ.
-4. Xanh và đủ tư cách thì merge bằng `vcs.cli` với `--sha <SHA đầy đủ>` kèm `--message` theo quy ước commit của dự án và `--auto-merge=false` khi CLI hỗ trợ (ví dụ `glab mr merge <số> --sha <SHA> --yes --message "<...>"`). Nền tảng hay trả 422 lúc đang tính mergeability: thử lại sau 15-20 giây. Head MR đổi giữa lúc chạy cổng và lúc merge thì `--sha` làm CLI từ chối: **chạy lại từ đầu với head mới (bước 1), không bao giờ bỏ `--sha`**.
+4. Xanh và đủ tư cách thì merge kèm SHA đầy đủ của bước 1, theo CLI:
+   - GitLab: `glab mr merge <số> --sha <SHA> --yes --message "<theo quy ước commit của dự án>" --auto-merge=false` (glab mặc định bật auto-merge, tức xếp hàng merge theo pipeline thay vì merge đúng SHA đã qua cổng; `--auto-merge=false` bắt buộc).
+   - GitHub: `gh pr merge <số> --match-head-commit <SHA> --merge --subject "<theo quy ước commit của dự án>"` (`gh` không có `--sha`; `--match-head-commit` là cơ chế tương đương, không bao giờ bỏ).
+   Nền tảng hay trả 422 lúc đang tính mergeability: thử lại sau 15-20 giây. Head MR đổi giữa lúc chạy cổng và lúc merge thì CLI từ chối vì SHA lệch: **chạy lại từ đầu với head mới (bước 1), không bao giờ bỏ `--sha`** (hoặc `--match-head-commit` với GitHub).
 5. Dọn worktree tạm: `orch.py gate-worktree <SHA> --remove --repo <checkout chính>` (xử lý cả đường dẫn quá dài trên Windows).
 6. Sau merge: ghi vào danh sách chờ chủ dự án các việc Quản Đốc không làm (migration production chưa apply, bước phát hành) theo `release` và `externalSystems`, chỉ kiểm bằng lệnh chỉ đọc.
 7. Xung đột ở file hotspot theo luật merge của dự án: giữ cả hai phía rồi chạy lại test; không rõ thì dừng và hỏi người dùng.
@@ -60,7 +63,7 @@ Cổng ra chạy trên **đúng head của MR**, không bao giờ trong worktree
 
 Sau khi khởi động, nếu `heartbeat.enabled` là true, tạo `CronCreate` (session-only; tạo lại mỗi lần khởi động) với `heartbeat.cron` (mặc định `17,47 * * * *`; hồ sơ nặng như Unity nên thưa hơn), prompt:
 
-> [Heartbeat Quản Đốc] Theo dõi các sprint đang chạy (<danh sách sprint + phiên + worktree>). Đọc `.welly/orchestrator.json` và chạy `orch.py config-trusted`; chưa tin được thì coi là report-only. Khi một sprint mở MR: chạy `orch.py eligible-mr`, rồi cổng ra trong worktree từ `orch.py gate-worktree` ở đúng SHA head, và chỉ merge MR đủ tư cách bằng CLI với `--sha` đầy đủ nếu xanh (report-only thì chỉ báo sẵn sàng); cập nhật bảng tình hình; báo sprint khác merge nhánh gốc; ghi việc chờ chủ dự án (không tự chạy). Không mở phiên mới, không chạy /ship, không push tài liệu. Không bao giờ: deploy, migrate production, đổi secret, force-push, xóa nhánh, merge MR ngoài sprint, cộng mọi mục `neverDo` của dự án. Output theo `language`. Không có gì thay đổi thì ghi một dòng và dừng.
+> [Heartbeat Quản Đốc] Theo dõi các sprint đang chạy (<danh sách sprint + phiên + worktree>). Đọc `.welly/orchestrator.json` và chạy `orch.py config-trusted <file> --repo <checkout chính> --base origin/<vcs.baseBranch>`; chưa tin được thì coi là report-only. Khi một sprint mở MR: chạy `orch.py eligible-mr <mr.json> <cfg.json> --repo <checkout chính> --base origin/<vcs.baseBranch>`, rồi cổng ra trong worktree từ `orch.py gate-worktree` ở đúng SHA head, và chỉ merge MR đủ tư cách bằng CLI với `--sha` đầy đủ nếu xanh (report-only thì chỉ báo sẵn sàng); cập nhật bảng tình hình; báo sprint khác merge nhánh gốc; ghi việc chờ chủ dự án (không tự chạy). Không mở phiên mới, không chạy /ship, không push tài liệu. Không bao giờ: deploy, migrate production, đổi secret, force-push, xóa nhánh, merge MR ngoài sprint, cộng mọi mục `neverDo` của dự án. Output theo `language`. Không có gì thay đổi thì ghi một dòng và dừng.
 
 Không còn sprint nào chạy thì giãn lịch (ví dụ 2 giờ một lần) hoặc xóa.
 
