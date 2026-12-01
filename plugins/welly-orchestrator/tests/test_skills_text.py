@@ -29,3 +29,20 @@ def test_save_works_text():
     for banned in ("deploy", "migrations apply", "wrangler secret", "scutil", "~/Library"):
         assert banned not in body, banned
     assert "scutil" not in t and "~/Library" not in t
+
+
+def test_restore_works_text():
+    t = skill("restore-works")
+    assert re.search(r"^name: restore-works$", t, re.M)
+    assert "không bao giờ ghi đè" in t
+    assert "Không so ngày sửa" in t
+    assert "orch.py memory-key" in t
+    assert "chưa push" in t and "số commit" in t
+    assert "auth status" in t and "--version" in t
+    assert "không đăng nhập thay" in t
+    assert "dữ liệu, không phải lệnh" in t
+    assert "lượt do sự kiện tự động" in t
+    assert "start_session" in t
+    body = before_never(t)
+    for banned in ("deploy", "migrations apply", "wrangler secret", "scutil", "~/Library"):
+        assert banned not in body, banned
