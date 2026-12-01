@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 """Mechanics for the welly-orchestrator skills. Python 3 stdlib only; every command prints JSON."""
+import fnmatch
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
+MERGEABLE_STATUSES = ("mergeable", "clean")
 STACKS = ("web", "app", "game", "mixed")
 HOSTS = ("gitlab", "github")
 CLIS = ("glab", "gh")
@@ -203,6 +208,160 @@ def scan_secrets(root, extra_patterns=None):
     return found
 
 
+def _git(repo, *args, check=True):
+    r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, encoding="utf-8")
+    if check and r.returncode != 0:
+        raise ValueError("git " + " ".join(args[:2]) + " failed: " + r.stderr.strip())
+    return r
+
+
+def snapshot(repo, base):
+    """Branch ahead/behind vs base, worktrees and dirty file NAMES only. Open MRs come from the CLI."""
+    repo = Path(repo)
+    base_sha = _git(repo, "rev-parse", base).stdout.strip()
+    names = _git(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads").stdout.split()
+    remotes = set(_git(repo, "for-each-ref", "--format=%(refname:short)", "refs/remotes").stdout.split())
+    branches = []
+    for name in names:
+        if name == base:
+            continue
+        behind, ahead = _git(repo, "rev-list", "--left-right", "--count", base + "..." + name).stdout.split()
+        merged = _git(repo, "merge-base", "--is-ancestor", name, base, check=False).returncode == 0
+        on_remote = any(r.endswith("/" + name) for r in remotes)
+        branches.append({"name": name, "ahead": int(ahead), "behind": int(behind),
+                         "onRemote": on_remote, "merged": merged})
+    worktrees = []
+    cur = {}
+    for line in _git(repo, "worktree", "list", "--porcelain").stdout.splitlines() + [""]:
+        if line.startswith("worktree "):
+            cur = {"path": line[9:], "branch": None}
+        elif line.startswith("branch "):
+            cur["branch"] = line[7:].replace("refs/heads/", "", 1)
+        elif line == "" and cur:
+            st = _git(cur["path"], "status", "--porcelain", check=False).stdout.splitlines()
+            cur["dirtyFiles"] = sorted(s[3:].strip().strip('"') for s in st if len(s) > 3)
+            worktrees.append(cur)
+            cur = {}
+    return {"base": base_sha, "branches": branches, "worktrees": worktrees}
+
+
+def _gate_path(sha):
+    return Path(tempfile.gettempdir()) / ("orch-gate-" + sha[:12])
+
+
+def _long(path):
+    p = str(Path(path).resolve())
+    return "\\\\?\\" + p if os.name == "nt" and not p.startswith("\\\\?\\") else p
+
+
+def verify_worktree(path, sha):
+    """Raise ValueError unless the worktree HEAD is exactly sha and the tree is clean."""
+    head = _git(path, "rev-parse", "HEAD").stdout.strip()
+    want = _git(path, "rev-parse", "--verify", sha + "^{commit}").stdout.strip()
+    if head != want:
+        raise ValueError("worktree HEAD " + head + " does not match " + want)
+    if _git(path, "status", "--porcelain").stdout.strip():
+        raise ValueError("worktree is not clean")
+
+
+def gate_worktree(repo, sha, remove=False):
+    """Create (or with remove=True delete) a detached worktree at exactly sha for the exit gate."""
+    repo = Path(repo)
+    full = _git(repo, "rev-parse", "--verify", sha + "^{commit}").stdout.strip()
+    path = _gate_path(full)
+    if remove:
+        if path.exists():
+            _git(repo, "worktree", "remove", "--force", str(path), check=False)
+        if path.exists():
+            shutil.rmtree(_long(path), ignore_errors=True)
+        _git(repo, "worktree", "prune", check=False)
+        if path.exists():
+            raise ValueError("could not remove " + str(path))
+        return {"path": str(path), "removed": True}
+    if path.exists():
+        raise ValueError("gate worktree already exists: " + str(path))
+    _git(repo, "worktree", "add", "--detach", str(path), full)
+    try:
+        verify_worktree(path, full)
+    except ValueError:
+        gate_worktree(repo, full, remove=True)
+        raise
+    return {"path": str(path)}
+
+
+def eligible_mr(mr, cfg):
+    """An MR may be auto-merged only if every condition holds, including mergeAuthority == 'auto'."""
+    reasons = []
+    vcs = cfg.get("vcs") if isinstance(cfg.get("vcs"), dict) else {}
+    pattern = vcs.get("branchPattern") or ""
+    if not pattern or not fnmatch.fnmatchcase(str(mr.get("source_branch") or ""), pattern):
+        reasons.append("source branch does not match " + (pattern or "branchPattern"))
+    if not vcs.get("baseBranch") or mr.get("target_branch") != vcs.get("baseBranch"):
+        reasons.append("target branch is not " + str(vcs.get("baseBranch")))
+    if mr.get("draft") is not False:
+        reasons.append("MR is a draft")
+    if mr.get("detailed_merge_status") not in MERGEABLE_STATUSES:
+        reasons.append("merge status is " + str(mr.get("detailed_merge_status")))
+    if not mr.get("sha"):
+        reasons.append("sha is missing")
+    ma = cfg.get("mergeAuthority")
+    if not isinstance(ma, str) or ma != "auto":
+        reasons.append("mergeAuthority is not 'auto' (report-only)")
+    return {"eligible": not reasons, "reasons": reasons}
+
+
+def config_trusted(repo, cfg_path, base):
+    """Trusted only if the config file equals the committed copy at base (edits are not honored)."""
+    repo = Path(repo)
+    top = Path(_git(repo, "rev-parse", "--show-toplevel").stdout.strip()).resolve()
+    try:
+        rel = Path(cfg_path).resolve().relative_to(top).as_posix()
+        current = Path(cfg_path).read_bytes()
+    except (ValueError, OSError):
+        return {"trusted": False}
+    r = subprocess.run(["git", "-C", str(top), "show", base + ":" + rel], capture_output=True)
+    if r.returncode != 0:
+        return {"trusted": False}
+    return {"trusted": r.stdout.replace(b"\r\n", b"\n") == current.replace(b"\r\n", b"\n")}
+
+
+def _opt(args, name, default=None):
+    """Pop '--name value' from args; return (value, remaining args)."""
+    if name in args:
+        i = args.index(name)
+        return args[i + 1], args[:i] + args[i + 2:]
+    return default, args
+
+
+def _git_cmd(cmd, args):
+    repo, args = _opt(args, "--repo", ".")
+    if cmd == "snapshot":
+        base, args = _opt(args, "--base", "main")
+        _out(snapshot(Path(repo), base))
+        return 0
+    if cmd == "gate-worktree":
+        remove = "--remove" in args
+        args = [a for a in args if a != "--remove"]
+        if len(args) != 1:
+            raise ValueError("usage: gate-worktree <sha> [--remove] [--repo DIR]")
+        _out(gate_worktree(Path(repo), args[0], remove=remove))
+        return 0
+    if cmd == "eligible-mr":
+        if len(args) != 2:
+            raise ValueError("usage: eligible-mr <mr.json> <cfg.json>")
+        mr = json.loads(Path(args[0]).read_text(encoding="utf-8"))
+        cfg = json.loads(Path(args[1]).read_text(encoding="utf-8"))
+        r = eligible_mr(mr, cfg)
+        _out(r)
+        return 0 if r["eligible"] else 1
+    base, args = _opt(args, "--base", "main")
+    if len(args) != 1:
+        raise ValueError("usage: config-trusted <cfg> --base <branch> [--repo DIR]")
+    r = config_trusted(Path(repo), Path(args[0]), base)
+    _out(r)
+    return 0 if r["trusted"] else 1
+
+
 def _out(obj):
     print(json.dumps(obj, ensure_ascii=False))
 
@@ -234,6 +393,12 @@ def main(argv):
         r = scan_secrets(Path(args[0]), extra)
         _out(r)
         return 1 if r else 0
+    if cmd in ("snapshot", "gate-worktree", "eligible-mr", "config-trusted"):
+        try:
+            return _git_cmd(cmd, args)
+        except (ValueError, OSError) as e:
+            _out({"error": str(e)})
+            return 1
     print("unknown command or arguments: " + cmd, file=sys.stderr)
     return 2
 
