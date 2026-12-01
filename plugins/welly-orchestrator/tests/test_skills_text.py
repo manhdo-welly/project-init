@@ -46,3 +46,24 @@ def test_restore_works_text():
     body = before_never(t)
     for banned in ("deploy", "migrations apply", "wrangler secret", "scutil", "~/Library"):
         assert banned not in body, banned
+
+
+def test_create_new_text():
+    t = skill("create-new")
+    assert re.search(r"^name: create-new$", t, re.M)
+    assert "Chưa có cấu hình" in t and "Đã có cấu hình" in t
+    assert "mixed" in t and "hỏi" in t
+    assert "report-only" in t and "auto" in t and "xác nhận rõ" in t
+    assert "orch.py config-trusted" in t
+    assert "orch.py eligible-mr" in t
+    assert "orch.py gate-worktree" in t
+    assert "orch.py detect" in t and "orch.py validate-config" in t and "orch.py snapshot" in t
+    assert "--sha" in t and "--message" in t and "--auto-merge=false" in t
+    assert "chạy lại từ đầu" in t and "không bao giờ bỏ `--sha`" in t
+    assert "Không bao giờ" in t
+    for token in ("mở phiên mới", "push tài liệu", "/ship"):
+        assert token in t
+    assert "AGENTS.md" in t and "không tự ghi" in t
+    assert "python --version" in t
+    assert "restore-works" in t and "save-works" in t
+    assert "không tự push" in t
