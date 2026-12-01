@@ -1,0 +1,9 @@
+{
+  "name": "welly-orchestrator",
+  "version": "0.1.0",
+  "description": "Orchestrator (Quản Đốc) for multi-sprint work in any Welly project: create-new sets it up and runs it, save-works and restore-works carry state across machines.",
+  "author": {
+    "name": "Welly Corp"
+  },
+  "keywords": ["orchestrator", "sprint", "save-works", "restore-works", "web", "android", "unity"]
+}

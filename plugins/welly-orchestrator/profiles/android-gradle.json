@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "stack": "app",
+  "profile": "android-gradle",
+  "language": "vi",
+  "vcs": {"host": "gitlab", "cli": "glab", "baseBranch": "main", "branchPattern": "sprint/*", "protectedBranches": ["main"]},
+  "gates": [
+    {"name": "gradle", "cmd": "./gradlew -q test assembleDebug lint"}
+  ],
+  "neverDo": [
+    "Play Console uploads or releases",
+    "Firebase Remote Config production changes",
+    "editing local.properties or keystores"
+  ],
+  "secrets": {"extraPatterns": [], "forbiddenReadPaths": ["local.properties", "*.jks", "*.keystore", "google-services.json"]},
+  "docs": {"plans": "docs/plans", "specs": "docs/specs", "notes": "docs/save-works"},
+  "release": {"doNotTouch": ["Play Console", "production Remote Config"]},
+  "externalSystems": [{"name": "Play Console", "access": "read-only"}, {"name": "Remote Config", "access": "read-only"}],
+  "heartbeat": {"cron": "17,47 * * * *", "enabled": true}
+}
