@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Mechanics for the welly-orchestrator skills. Python 3 stdlib only; every command prints JSON."""
 import json
+import os
+import re
 import sys
 from pathlib import Path
 
@@ -135,6 +137,72 @@ def detect_stack(repo):
     return {"stack": stack, "profiles": [p for _, p in keys], "evidence": sorted(evidence)}
 
 
+def memory_key(path):
+    """Memory directory key: every character outside [A-Za-z0-9] becomes '-' (no collapsing)."""
+    return re.sub(r"[^A-Za-z0-9]", "-", path)
+
+
+SECRET_PATTERNS = [
+    r"AIza[0-9A-Za-z_-]{35}",
+    r"GOCSPX-[0-9A-Za-z_-]{10,}",
+    r"ya29\.[0-9A-Za-z_-]{10,}",
+    r"EAA[0-9A-Za-z]{30,}",
+    r"AKIA[0-9A-Z]{16}",
+    r"eyJ[0-9A-Za-z_-]{5,}\.eyJ[0-9A-Za-z_-]{5,}\.[0-9A-Za-z_-]{5,}",
+    r"-----BEGIN [A-Z ]*PRIVATE KEY",
+    r"\"private_key\"\s*:",
+    r"glpat-[0-9A-Za-z_-]{20}",
+    r"(?i)\b\w*(?:secret|token|api[_-]?key|password|passwd|encryption_key)\w*\s*[:=]\s*"
+    r"(?!<|\$\{|\{\{)['\"]?[^\s'\"<$]{4,}",
+]
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.([A-Za-z]{2,})")
+NOT_EMAIL_TLDS = {"png", "jpg", "jpeg", "gif", "svg", "webp", "ico", "bmp", "css", "js", "ts",
+                  "json", "md", "txt", "mp3", "mp4", "woff", "woff2"}
+ALLOWED_EMAILS = {"noreply@anthropic.com"}
+SCAN_SKIP_DIRS = {".git", "node_modules", "Library", "Temp"}
+MAX_SCAN_BYTES = 5 * 1024 * 1024
+
+
+def _has_real_email(line):
+    for m in EMAIL_RE.finditer(line):
+        addr = m.group(0).lower()
+        if m.group(1).lower() in NOT_EMAIL_TLDS or addr.split("@")[0] == "git" or addr in ALLOWED_EMAILS:
+            continue
+        return True
+    return False
+
+
+def scan_secrets(root, extra_patterns=None):
+    """Return [{file, line, kind}] for secret-like text and real emails. Never returns values."""
+    root = Path(root)
+    pats = []
+    for p in SECRET_PATTERNS + list(extra_patterns or []):
+        try:
+            pats.append(re.compile(p))
+        except re.error:
+            pats.append(re.compile(re.escape(p)))
+    found = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in SCAN_SKIP_DIRS)
+        for name in sorted(filenames):
+            fp = Path(dirpath) / name
+            try:
+                if fp.stat().st_size > MAX_SCAN_BYTES:
+                    continue
+                data = fp.read_bytes()
+            except OSError:
+                continue
+            if bytes([0]) in data[:8192]:
+                continue
+            rel = fp.relative_to(root).as_posix()
+            for n, line in enumerate(data.decode("utf-8", errors="replace").splitlines(), 1):
+                if any(p.search(line) for p in pats):
+                    found.append({"file": rel, "line": n, "kind": "secret"})
+                if _has_real_email(line):
+                    found.append({"file": rel, "line": n, "kind": "email"})
+    return found
+
+
 def _out(obj):
     print(json.dumps(obj, ensure_ascii=False))
 
@@ -151,6 +219,21 @@ def main(argv):
     if cmd == "detect" and len(args) == 1:
         _out(detect_stack(Path(args[0])))
         return 0
+    if cmd == "memory-key" and len(args) == 1:
+        _out({"key": memory_key(args[0])})
+        return 0
+    if cmd == "scan-secrets" and args:
+        extra = []
+        if "--extra" in args:
+            i = args.index("--extra")
+            extra = args[i + 1:]
+            args = args[:i]
+        if len(args) != 1:
+            print("usage: orch.py scan-secrets <dir> [--extra PATTERN ...]", file=sys.stderr)
+            return 2
+        r = scan_secrets(Path(args[0]), extra)
+        _out(r)
+        return 1 if r else 0
     print("unknown command or arguments: " + cmd, file=sys.stderr)
     return 2
 
