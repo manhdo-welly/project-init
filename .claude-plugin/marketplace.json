@@ -28,6 +28,16 @@
         "audit",
         "vulnerability"
       ]
+    },
+    {
+      "name": "welly-orchestrator",
+      "source": "./plugins/welly-orchestrator",
+      "description": "Orchestrator setup for any project: create-new, save-works, restore-works.",
+      "version": "0.1.0",
+      "keywords": [
+        "orchestrator",
+        "sprint"
+      ]
     }
   ]
 }
