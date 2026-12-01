@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "stack": "web",
+  "profile": "web-cloudflare",
+  "language": "vi",
+  "vcs": {"host": "gitlab", "cli": "glab", "baseBranch": "main", "branchPattern": "sprint/*", "protectedBranches": ["main"]},
+  "gates": [
+    {"name": "typecheck", "cmd": "corepack pnpm typecheck"},
+    {"name": "lint", "cmd": "corepack pnpm lint"},
+    {"name": "build", "cmd": "corepack pnpm build"},
+    {"name": "test", "cmd": "corepack pnpm test", "scope": "corepack pnpm --no-bail --filter \"...[origin/main]\" test"},
+    {"name": "test:dev", "cmd": "corepack pnpm test:dev"},
+    {"name": "test:e2e", "cmd": "corepack pnpm test:e2e", "when": "apps/web/**"}
+  ],
+  "neverDo": [
+    "wrangler secret put|delete|bulk",
+    "wrangler d1 migrations apply --remote",
+    "wrangler deploy / pnpm run deploy",
+    "list pending migrations only with the read-only list command"
+  ],
+  "secrets": {"extraPatterns": [], "forbiddenReadPaths": [".env*", "*.pem", "*.keystore", "*service-account*.json"]},
+  "docs": {"plans": "docs/superpowers/plans", "specs": "docs/superpowers/specs", "notes": "docs/save-works"},
+  "release": {"doNotTouch": ["production D1 migrations", "production secrets"]},
+  "externalSystems": [{"name": "Cloudflare", "access": "read-only"}],
+  "heartbeat": {"cron": "17,47 * * * *", "enabled": true}
+}

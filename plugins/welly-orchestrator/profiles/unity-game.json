@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "stack": "game",
+  "profile": "unity-game",
+  "verified": false,
+  "language": "vi",
+  "vcs": {"host": "gitlab", "cli": "glab", "baseBranch": "main", "branchPattern": "sprint/*", "protectedBranches": ["main"]},
+  "gates": [
+    {"name": "editmode-tests", "cmd": "Unity -batchmode -nographics -runTests -testPlatform EditMode -projectPath ."},
+    {"name": "meta-files", "cmd": "check every new Assets/** file has a .meta and no orphan .meta"}
+  ],
+  "neverDo": [
+    "store uploads or releases",
+    "editing scenes or prefabs in parallel with another sprint",
+    "committing Library/ or Temp/"
+  ],
+  "secrets": {"extraPatterns": [], "forbiddenReadPaths": ["*.keystore", "*.jks", "Assets/**/google-services*.json"]},
+  "docs": {"plans": "docs/plans", "specs": "docs/specs", "notes": "docs/save-works"},
+  "release": {"doNotTouch": ["store consoles"]},
+  "externalSystems": [],
+  "heartbeat": {"cron": "17,47 * * * *", "enabled": false}
+}

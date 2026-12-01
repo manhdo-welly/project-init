@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Welly orchestrator config (.welly/orchestrator.json)",
+  "description": "Documentation of the config. scripts/orch.py validate-config enforces it in code (stdlib only).",
+  "type": "object",
+  "required": ["version", "stack", "profile", "vcs", "gates", "mergeAuthority"],
+  "properties": {
+    "version": {"const": 1},
+    "stack": {"enum": ["web", "app", "game", "mixed"]},
+    "profile": {"type": "string"},
+    "language": {"type": "string", "default": "vi"},
+    "vcs": {
+      "type": "object",
+      "required": ["host", "cli", "baseBranch", "branchPattern"],
+      "properties": {
+        "host": {"enum": ["gitlab", "github"]},
+        "cli": {"enum": ["glab", "gh"]},
+        "baseBranch": {"type": "string"},
+        "branchPattern": {"type": "string"},
+        "protectedBranches": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "gates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "cmd"],
+        "properties": {"name": {"type": "string"}, "cmd": {"type": "string"},
+                       "scope": {"type": "string"}, "when": {"type": "string"}}
+      }
+    },
+    "neverDo": {"type": "array", "items": {"type": "string"}},
+    "secrets": {
+      "type": "object",
+      "properties": {"extraPatterns": {"type": "array", "items": {"type": "string"}},
+                     "forbiddenReadPaths": {"type": "array", "items": {"type": "string"}}}
+    },
+    "docs": {"type": "object"},
+    "release": {"type": "object"},
+    "externalSystems": {"type": "array"},
+    "heartbeat": {
+      "type": "object",
+      "properties": {"cron": {"type": "string", "default": "17,47 * * * *"}, "enabled": {"type": "boolean"}}
+    },
+    "mergeAuthority": {"enum": ["report-only", "auto"], "default": "report-only"}
+  }
+}
