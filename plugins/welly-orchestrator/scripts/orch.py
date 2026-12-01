@@ -23,7 +23,7 @@ DETECTORS = [
     ("app", "android-gradle", ["AndroidManifest.xml"]),
     ("game", "unity-game", ["ProjectSettings/ProjectVersion.txt"]),
 ]
-SKIP_DIRS = {"node_modules", ".git", "Library", "Temp", "build", "dist", ".gradle"}
+SKIP_DIRS = {"node_modules", ".git", ".claude", "Library", "Temp", "build", "dist", ".gradle"}
 
 
 def _is_str_list(v):

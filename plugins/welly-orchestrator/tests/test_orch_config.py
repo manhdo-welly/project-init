@@ -150,3 +150,10 @@ def test_cli_validate_and_detect(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out)["stack"] == "unknown"
     p.write_text(json.dumps(good_cfg(stack="x")), encoding="utf-8")
     assert orch.main(["validate-config", str(p)]) == 1
+
+
+def test_detect_ignores_claude_worktrees(tmp_path):
+    make(tmp_path, "wrangler.jsonc", ".claude/worktrees/s1/app/src/main/AndroidManifest.xml")
+    r = orch.detect_stack(tmp_path)
+    assert r["stack"] == "web"
+    assert not any(e.startswith(".claude") for e in r["evidence"])
